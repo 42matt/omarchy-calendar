@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
-  "id": "derekross.calendar",
+  "id": "42matt.calendar",
   "name": "Calendar Clock",
-  "version": "0.2.1",
-  "author": "Derek Ross",
+  "version": "0.3.0",
+  "author": "42matt",
   "license": "MIT",
-  "description": "Omarchy's clock and calendar with your events in it: dots on the month grid, an agenda with meeting links and directions, and notifications before each event. Replaces the built-in clock. Works with any calendar khal reads: Google, CalDAV, Nextcloud, Fastmail, iCloud, local .ics.",
+  "description": "Omarchy's clock and calendar with your events in it: dots on the month grid, an agenda with meeting links and directions, and notifications before each event. Replaces the built-in clock. Reads local .ics calendars through khal, with optional sync to Fossify Calendar.",
   "kinds": [
     "service",
     "bar-widget"
   ],
   "keepLoaded": true,
   "entryPoints": {
-    "service": "Service.qml",
-    "barWidget": "BarWidget.qml"
+    "service": "src/Service.qml",
+    "barWidget": "src/BarWidget.qml"
   },
   "omarchy": {
     "clonedFrom": "omarchy.clock"
@@ -23,15 +23,15 @@
     "description": "Clock with a calendar popup that shows your khal events",
     "category": "Time",
     "allowMultiple": false,
-    "defaultSection": "center",
+    "defaultSection": "centerEnd",
     "defaults": {
       "leadMinutes": 10,
       "notifications": true,
       "agendaDays": 7,
       "syncIntervalMinutes": 15,
-      "syncCommand": "vdirsyncer sync",
+      "syncCommand": "",
       "timeFormat": "Match khal",
-      "mapsProvider": "Google Maps"
+      "mapsProvider": "OpenStreetMap"
     },
     "schema": [
       {
@@ -90,17 +90,16 @@
         "label": "Directions",
         "description": "Map site used for event locations.",
         "options": [
-          "Google Maps",
           "OpenStreetMap",
           "Apple Maps"
         ],
-        "defaultValue": "Google Maps"
+        "defaultValue": "OpenStreetMap"
       },
       {
         "key": "syncIntervalMinutes",
         "type": "integer",
         "label": "Sync every (minutes)",
-        "description": "0 turns syncing off, e.g. when a systemd timer already runs it.",
+        "description": "Only used when a sync command is set. 0 turns automatic syncing off.",
         "min": 0,
         "max": 1440,
         "step": 5,
@@ -110,8 +109,8 @@
         "key": "syncCommand",
         "type": "string",
         "label": "Sync command",
-        "description": "Run with sh -c. Leave empty to never sync.",
-        "defaultValue": "vdirsyncer sync"
+        "description": "Optional, run with sh -c. Empty means never sync.",
+        "defaultValue": ""
       }
     ]
   }

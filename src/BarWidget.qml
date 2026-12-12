@@ -12,10 +12,10 @@ import "ClockModel.js" as ClockModel
 // clock's month grid.
 BarWidget {
   id: root
-  moduleName: "derekross.calendar"
+  moduleName: "42matt.calendar"
 
   readonly property var service: bar && bar.shell && typeof bar.shell.serviceFor === "function"
-    ? bar.shell.serviceFor("derekross.calendar") : null
+    ? bar.shell.serviceFor("42matt.calendar") : null
 
   property date displayDate: clock.date
 

@@ -1,11 +1,15 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
-import "Model.js" as Model
+import "Agenda.js" as Agenda
+import "Dates.js" as Dates
+import "Details.js" as Details
+import "Ics.js" as Ics
+import "Khal.js" as Khal
 
 // Headless calendar service. Reads upcoming events from khal once a minute,
 // sends a desktop notification shortly before each timed event, and can run a
-// sync command (vdirsyncer by default) on its own interval. The bar widget
+// sync command on its own interval (off unless one is set). The bar widget
 // reads `events` from here and pushes its settings in through configure();
 // the panel asks for other months through loadMonth().
 Item {
@@ -20,9 +24,9 @@ Item {
   property bool notifications: true
   property int agendaDays: 7
   property int syncIntervalMinutes: 15
-  property string syncCommand: "vdirsyncer sync"
+  property string syncCommand: ""
   property string timeFormat: "Match khal"
-  property string mapsProvider: "Google Maps"
+  property string mapsProvider: "OpenStreetMap"
 
   property var formats: null
   property var events: []
@@ -38,8 +42,8 @@ Item {
   property double lastSync: 0
   property var notified: ({})
 
-  // Parsed .ics details keyed by event UID, filled on demand when an event is
-  // expanded in the agenda. `null` marks a lookup that found nothing.
+  // Parsed .ics files keyed by event UID, filled on demand when an event is
+  // expanded in the agenda. An empty list marks a lookup that found nothing.
   property var icsDetails: ({})
   property var _detailQueue: []
   property string _detailUid: ""
@@ -51,18 +55,30 @@ Item {
   property int rangeGeneration: 0
   property string _pendingRange: ""
 
-  readonly property bool use24h: Model.resolveUse24h(timeFormat, formats ? formats.use24h : true)
+  readonly property bool use24h: Dates.resolveUse24h(timeFormat, formats ? formats.use24h : true)
   readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (Quickshell.env("HOME") + "/.local/state")) + "/omarchy-calendar"
+
+  function clampInt(value, fallback, min, max) {
+    var n = parseInt(value, 10)
+    if (isNaN(n)) n = fallback
+    return Math.max(min, Math.min(max, n))
+  }
+
+  // ---------------------------------------------------------------- details
+  //
+  // khal's JSON covers title, time, location, description and URL. Attendees,
+  // and Teams links stored in their own property, are not in the JSON, so the
+  // expanded view also reads the event's .ics file.
 
   function configure(settings) {
     var s = settings || {}
-    leadMinutes = Model.clampInt(s.leadMinutes, 10, 0, 240)
+    leadMinutes = clampInt(s.leadMinutes, 10, 0, 240)
     notifications = s.notifications === undefined ? true : !!s.notifications
-    agendaDays = Model.clampInt(s.agendaDays, 7, 1, 60)
-    syncIntervalMinutes = Model.clampInt(s.syncIntervalMinutes, 15, 0, 1440)
+    agendaDays = clampInt(s.agendaDays, 7, 1, 60)
+    syncIntervalMinutes = clampInt(s.syncIntervalMinutes, 15, 0, 1440)
     timeFormat = String(s.timeFormat || "Match khal")
-    mapsProvider = String(s.mapsProvider || "Google Maps")
-    syncCommand = s.syncCommand === undefined || s.syncCommand === null ? "vdirsyncer sync" : String(s.syncCommand)
+    mapsProvider = String(s.mapsProvider || "OpenStreetMap")
+    syncCommand = String(s.syncCommand || "")
     // Nothing syncs or notifies until the user's settings are in.
     if (!settled) {
       settled = true
@@ -78,13 +94,23 @@ Item {
       return
     }
     if (listProc.running) return
-    listProc.command = Model.khalListArgs(agendaDays)
+    listProc.command = Khal.khalListArgs(agendaDays)
     listProc.running = true
   }
 
   // A refresh the user asked for: re-read khal for browsed months too.
   function reload() {
     invalidateMonths()
+    refresh()
+  }
+
+  // A finished sync drops the cached months and details. Without a sync
+  // command nothing else would, so opening the panel does it instead.
+  function refreshOnOpen() {
+    if (syncCommand.trim() === "") {
+      icsDetails = ({})
+      invalidateMonths()
+    }
     refresh()
   }
 
@@ -95,7 +121,7 @@ Item {
   // Only the newest request waits: stepping quickly through months should
   // not queue a khal run for every month passed on the way.
   function loadMonth(year, month) {
-    var key = Model.monthKey(year, month)
+    var key = Dates.monthKey(year, month)
     var entry = monthEvents[key]
     if (entry && entry.generation === rangeGeneration) return
     if (key === rangeProc.key && rangeProc.running && rangeProc.generation === rangeGeneration) return
@@ -106,19 +132,21 @@ Item {
   function _nextRange() {
     if (rangeProc.running || !_pendingRange || !formats) return
     var parts = _pendingRange.split("-")
-    var range = Model.monthRange(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1)
+    var range = Dates.monthRange(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1)
     rangeProc.key = _pendingRange
     rangeProc.generation = rangeGeneration
     _pendingRange = ""
-    rangeProc.command = Model.khalRangeArgs(range.start, range.days, formats)
+    rangeProc.command = Khal.khalRangeArgs(range.start, range.days, formats)
     rangeProc.running = true
   }
 
   function sync() {
     if (syncing || syncCommand.trim() === "") return
     syncing = true
-    syncWatchdog.fired = false
-    syncProc.command = ["sh", "-c", syncCommand]
+    // A sync that hangs (network stall, a password prompt nobody answers)
+    // would otherwise block every later sync. timeout stops everything the
+    // command started, not just the sh.
+    syncProc.command = ["timeout", "--kill-after=10", "300", "sh", "-c", syncCommand]
     syncProc.running = true
   }
 
@@ -137,7 +165,7 @@ Item {
     if (detailProc.running || _detailQueue.length === 0) return
     _detailUid = _detailQueue[0]
     _detailQueue = _detailQueue.slice(1)
-    detailProc.command = ["bash", "-c", Model.ICS_LOOKUP_SCRIPT, "calendar-ics-lookup", _detailUid]
+    detailProc.command = ["bash", "-c", Ics.ICS_LOOKUP_SCRIPT, "calendar-ics-lookup", _detailUid]
     detailProc.running = true
   }
 
@@ -150,11 +178,11 @@ Item {
 
   function details(ev) {
     if (!ev) return null
-    return Model.eventDetails(ev, hasDetails(ev.uid) ? icsDetails[ev.uid] : null, mapsProvider)
+    return Details.eventDetails(ev, hasDetails(ev.uid) ? Ics.detailsFor(icsDetails[ev.uid], ev) : null, mapsProvider)
   }
 
   function openUrl(url) {
-    if (Model.isOpenableUrl(url)) Quickshell.execDetached(["xdg-open", String(url)])
+    if (Details.isOpenableUrl(url)) Quickshell.execDetached(["xdg-open", String(url)])
   }
 
   function copyText(text) {
@@ -164,13 +192,13 @@ Item {
   function checkNotifications() {
     if (!settled || !notifications) return
     var now = Date.now()
-    var due = Model.dueNotifications(events, now, leadMinutes, notified)
+    var due = Agenda.dueNotifications(events, now, leadMinutes, notified)
     if (due.length === 0) return
-    var next = Model.pruneNotified(notified, now)
+    var next = Agenda.pruneNotified(notified, now)
     for (var i = 0; i < due.length; i++) {
       var ev = due[i]
       Quickshell.execDetached(["omarchy-notification-send", "--app-name", "Calendar",
-        "-g", "󰃭", "-u", "normal", Model.notificationTitle(ev), Model.notificationBody(ev, now, root.use24h)])
+        "-g", "󰃭", "-u", "normal", Agenda.notificationTitle(ev), Agenda.notificationBody(ev, now, root.use24h)])
       next[ev.key] = ev.start
     }
     notified = next
@@ -197,14 +225,15 @@ Item {
 
   Process {
     id: stateDirProc
-    command: ["mkdir", "-p", root.stateDir]
+    // Private: notified.json names calendars and events.
+    command: ["sh", "-c", "mkdir -p -- \"$1\" && chmod 700 -- \"$1\"", "calendar-state-dir", root.stateDir]
     running: true
     onExited: notifiedFile.reload()
   }
 
   Process {
     id: formatsProc
-    command: Model.khalArgs(["printformats"])
+    command: Khal.khalArgs(["printformats"])
     property string output: ""
     stdout: StdioCollector {
       waitForEnd: true
@@ -220,7 +249,7 @@ Item {
         return
       }
       root.khalAvailable = true
-      var parsed = Model.parseFormats(text)
+      var parsed = Khal.parseFormats(text)
       if (!parsed || parsed.error) {
         root.formats = null
         root.lastError = parsed ? parsed.error : "Could not read khal's date formats"
@@ -253,7 +282,7 @@ Item {
       // The shell outlives timezone changes; khal prints times in the
       // current zone, so the JS engine must use it too.
       if (typeof Date.timeZoneUpdated === "function") Date.timeZoneUpdated()
-      root.events = Model.parseEvents(text, root.formats)
+      root.events = Khal.parseEvents(text, root.formats)
       root.lastRefresh = Date.now()
       root.lastError = ""
       root.checkNotifications()
@@ -276,7 +305,7 @@ Item {
         if (typeof Date.timeZoneUpdated === "function") Date.timeZoneUpdated()
         var next = ({})
         for (var k in root.monthEvents) next[k] = root.monthEvents[k]
-        next[rangeProc.key] = { generation: rangeProc.generation, events: Model.parseEvents(text, root.formats) }
+        next[rangeProc.key] = { generation: rangeProc.generation, events: Khal.parseEvents(text, root.formats) }
         root.monthEvents = next
       }
       // Invalidated while it ran: read this month again.
@@ -295,7 +324,7 @@ Item {
     }
     onExited: function(exitCode) {
       var uid = root._detailUid
-      root._storeDetails(uid, Model.parseIcsDetails(detailProc.output, uid))
+      root._storeDetails(uid, Ics.parseIcsDetails(detailProc.output, uid))
       detailProc.output = ""
       root._detailUid = ""
       Qt.callLater(root._nextDetail)
@@ -305,7 +334,6 @@ Item {
   Process {
     id: syncProc
     onExited: function(exitCode) {
-      syncWatchdog.stop()
       root.syncing = false
       if (exitCode === 127) {
         // The sync tool is not installed; stop trying until settings change.
@@ -314,8 +342,8 @@ Item {
       }
       root.syncAvailable = true
       if (exitCode !== 0) {
-        root.syncError = syncWatchdog.fired ? "Sync timed out" : "Sync failed (exit " + exitCode + ")"
-        syncWatchdog.fired = false
+        // timeout exits 124, or 137 when it had to kill the command.
+        root.syncError = exitCode === 124 || exitCode === 137 ? "Sync timed out" : "Sync failed (exit " + exitCode + ")"
         return
       }
       root.syncError = ""
@@ -324,19 +352,6 @@ Item {
       root.invalidateMonths()
       // Re-read formats too, so a changed khal [locale] applies without a restart.
       if (!formatsProc.running) formatsProc.running = true
-    }
-  }
-
-  // A sync that hangs (network stall, an OAuth prompt nobody answers) would
-  // otherwise block every later sync.
-  Timer {
-    id: syncWatchdog
-    property bool fired: false
-    interval: 5 * 60000
-    running: root.syncing
-    onTriggered: {
-      fired = true
-      syncProc.running = false
     }
   }
 
@@ -376,7 +391,7 @@ Item {
   }
 
   IpcHandler {
-    target: "derekross.calendar"
+    target: "42matt.calendar"
 
     function refresh(): void { root.reload() }
     function sync(): void { root.sync() }

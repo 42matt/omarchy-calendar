@@ -7,7 +7,7 @@ const fs = require("node:fs")
 const path = require("node:path")
 const vm = require("node:vm")
 
-const source = fs.readFileSync(path.join(__dirname, "..", "ClockModel.js"), "utf8")
+const source = fs.readFileSync(path.join(__dirname, "..", "src", "ClockModel.js"), "utf8")
   .replace(/^\.pragma library\s*$/m, "")
 const C = {}
 vm.createContext(C)

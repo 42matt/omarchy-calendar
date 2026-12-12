@@ -1,8 +1,12 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 import qs.Ui
-import "Model.js" as Model
+import "Agenda.js" as Agenda
+import "Dates.js" as Dates
+import "Details.js" as Details
+import "Markup.js" as Markup
 import "ClockModel.js" as ClockModel
 
 // The calendar popup: Omarchy's clock panel (hero date, year and life bars,
@@ -17,7 +21,7 @@ import "ClockModel.js" as ClockModel
 // anchor against, and the service that reads khal.
 Panel {
   id: root
-  moduleName: "derekross.calendar"
+  moduleName: "42matt.calendar"
   manageIpc: false
 
   property var anchorItem: null
@@ -46,7 +50,7 @@ Panel {
   property string selectedKey: ""
   readonly property bool selectedIsToday: selectedKey === "" || selectedKey === todayKey
   readonly property double selectedMs: {
-    if (selectedKey === "") return Model.startOfDay(now)
+    if (selectedKey === "") return Dates.startOfDay(now)
     var p = selectedKey.split("-")
     return new Date(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10)).getTime()
   }
@@ -79,20 +83,20 @@ Panel {
   //      the upcoming list stands in for the current one.
   readonly property var viewEvents: {
     if (!service) return []
-    var loaded = service.monthEvents[Model.monthKey(viewYear, viewMonth)]
+    var loaded = service.monthEvents[Dates.monthKey(viewYear, viewMonth)]
     if (loaded) return loaded.events
     return viewingCurrentMonth ? service.events : []
   }
-  readonly property var dayDots: Model.eventsByDay(viewEvents)
+  readonly property var dayDots: Agenda.eventsByDay(viewEvents)
   readonly property var selectedMonthEvents: {
-    var loaded = service ? service.monthEvents[Model.monthKey(selectedYear, selectedMonth)] : null
+    var loaded = service ? service.monthEvents[Dates.monthKey(selectedYear, selectedMonth)] : null
     return loaded ? loaded.events : null
   }
   readonly property bool dayLoading: !selectedIsToday && !selectedMonthEvents
   readonly property var rows: {
     if (!service) return []
-    if (selectedIsToday) return Model.agendaRows(service.events, now)
-    return Model.dayAgendaRows(selectedMonthEvents || [], selectedMs, now)
+    if (selectedIsToday) return Agenda.agendaRows(service.events, now)
+    return Agenda.dayAgendaRows(selectedMonthEvents || [], selectedMs, now)
   }
   readonly property bool use24h: service ? service.use24h : true
 
@@ -103,7 +107,7 @@ Panel {
   readonly property var agendaEvents: rows.filter(function(r) { return r.kind === "event" }).map(function(r) { return r.event })
 
   // Guarded so the widget renders before the bar is injected.
-  readonly property color contentForeground: bar ? bar.foreground : Color.foreground
+  readonly property color contentForeground: bar ? bar.foreground : Commons.Color.foreground
   readonly property color dim: Qt.darker(contentForeground, 1.4)
   readonly property string contentFontFamily: bar ? bar.fontFamily : Style.font.family
 
@@ -114,7 +118,7 @@ Panel {
   readonly property int gutterWidth: Style.space(14)
 
   readonly property string statusText: {
-    if (!service) return "Calendar service is not running. Enable the plugin with omarchy plugin enable derekross.calendar."
+    if (!service) return "Calendar service is not running. Enable the plugin with omarchy plugin enable 42matt.calendar."
     if (!service.khalAvailable) return "khal is not installed or not configured. See the plugin README for setup."
     if (service.lastError) return service.lastError
     return ""
@@ -131,13 +135,13 @@ Panel {
     if (service.syncing) return "Syncing…"
     if (!service.syncAvailable) return "Sync command not found"
     if (service.syncError) return service.syncError
-    if (service.lastSync > 0) return "Synced " + Model.formatClock(service.lastSync, use24h)
+    if (service.lastSync > 0) return "Synced " + Dates.formatClock(service.lastSync, use24h)
     return ""
   }
 
   function open() {
     refresh()
-    if (service) service.refresh()
+    if (service) service.refreshOnOpen()
     root.controller.show()
     // Set after showing: showing hands the popout coordinator over, which
     // closes whichever panel was open, and that close clears the flag.
@@ -448,7 +452,7 @@ Panel {
                 anchors.baseline: heroDate.baseline
                 text: "󰃭"
                 color: heroMouse.containsMouse
-                  ? Style.hoverStateColor(root.contentForeground, Color.accent)
+                  ? Style.hoverStateColor(root.contentForeground, Commons.Color.accent)
                   : root.contentForeground
                 font.family: root.contentFontFamily
                 // Decorative, and deliberately outside the Style.font.*
@@ -463,7 +467,7 @@ Panel {
                 anchors.verticalCenter: parent.verticalCenter
                 text: Qt.formatDate(root.today, "MMMM d")
                 color: heroMouse.containsMouse
-                  ? Style.hoverStateColor(root.contentForeground, Color.accent)
+                  ? Style.hoverStateColor(root.contentForeground, Commons.Color.accent)
                   : root.contentForeground
                 font.family: root.contentFontFamily
                 font.pixelSize: 52
@@ -601,7 +605,7 @@ Panel {
                   width: Math.round(parent.width * root.yearDone)
                   height: parent.height
                   radius: parent.radius
-                  color: Style.selectedStateColor(root.contentForeground, Color.accent)
+                  color: Style.selectedStateColor(root.contentForeground, Commons.Color.accent)
 
                   Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                 }
@@ -659,7 +663,7 @@ Panel {
                   width: Math.round(parent.width * root.lifeDone)
                   height: parent.height
                   radius: parent.radius
-                  color: Style.selectedStateColor(root.contentForeground, Color.accent)
+                  color: Style.selectedStateColor(root.contentForeground, Commons.Color.accent)
 
                   Behavior on width { NumberAnimation { duration: 160; easing.type: Easing.OutCubic } }
                 }
@@ -721,14 +725,14 @@ Panel {
                   height: Style.space(16)
                   radius: Style.cornerRadius
                   color: weekStartMouse.containsMouse
-                    ? Style.hoverFillFor(root.contentForeground, Color.accent)
+                    ? Style.hoverFillFor(root.contentForeground, Commons.Color.accent)
                     : "transparent"
 
                   Text {
                     anchors.centerIn: parent
                     text: "W"
                     color: weekStartMouse.containsMouse
-                      ? Style.hoverStateColor(root.contentForeground, Color.accent)
+                      ? Style.hoverStateColor(root.contentForeground, Commons.Color.accent)
                       : Qt.darker(root.contentForeground, 1.9)
                     font.family: root.contentFontFamily
                     font.pixelSize: Style.font.caption
@@ -816,10 +820,10 @@ Panel {
                       // over a grid this quiet. Only a day picked by hand is
                       // filled.
                       color: selected
-                        ? Style.selectedFillFor(root.contentForeground, Color.accent)
-                        : dayMouse.containsMouse ? Style.hoverFillFor(root.contentForeground, Color.accent) : "transparent"
+                        ? Style.selectedFillFor(root.contentForeground, Commons.Color.accent)
+                        : dayMouse.containsMouse ? Style.hoverFillFor(root.contentForeground, Commons.Color.accent) : "transparent"
                       border.width: modelData.today ? Style.spacing.hairline : 0
-                      border.color: Style.normalBorderFor(root.contentForeground, Color.accent)
+                      border.color: Style.normalBorderFor(root.contentForeground, Commons.Color.accent)
 
                       Text {
                         textFormat: Text.PlainText
@@ -849,7 +853,7 @@ Panel {
                             width: Style.space(4)
                             height: width
                             radius: width / 2
-                            color: modelData || Color.accent
+                            color: modelData || Commons.Color.accent
                             opacity: dayCell.modelData.inMonth ? 1 : 0.4
                           }
                         }
@@ -1050,7 +1054,7 @@ Panel {
       readonly property var info: expanded && root.service
         ? (root.service.icsDetails, root.service.mapsProvider, root.service.details(ev)) : null
       readonly property bool loadingDetails: expanded && !!root.service && !root.service.hasDetails(ev.uid)
-      readonly property color stripe: ev && ev.color ? ev.color : Color.accent
+      readonly property color stripe: ev && ev.color ? ev.color : Commons.Color.accent
       onHasCursorChanged: if (hasCursor) Qt.callLater(root.ensureVisible, eventItem)
       onExpandedChanged: if (expanded) Qt.callLater(root.ensureVisible, eventItem)
       // Details arrive after the click; keep the grown row in view.
@@ -1086,8 +1090,8 @@ Panel {
             id: timeText
             width: Style.space(root.use24h ? 92 : 128)
             textFormat: Text.PlainText
-            text: eventItem.ev ? Model.timeRange(eventItem.ev, root.use24h) : ""
-            color: eventItem.happening ? Color.accent : root.dim
+            text: eventItem.ev ? Dates.timeRange(eventItem.ev, root.use24h) : ""
+            color: eventItem.happening ? Commons.Color.accent : root.dim
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.bodySmall
           }
@@ -1150,11 +1154,11 @@ Panel {
           text: {
             var ev = eventItem.ev
             if (!ev) return ""
-            var shownDay = Model.startOfDay(root.selectedIsToday ? root.now : root.selectedMs)
-            var parts = [Model.dayHeading(Math.max(ev.start, shownDay), root.now).replace(/^(Today|Tomorrow) · /, "")]
+            var shownDay = Dates.startOfDay(root.selectedIsToday ? root.now : root.selectedMs)
+            var parts = [Dates.dayHeading(Math.max(ev.start, shownDay), root.now).replace(/^(Today|Tomorrow) · /, "")]
             if (ev.repeating) parts.push("Repeats")
             if (ev.status === "TENTATIVE") parts.push("Tentative")
-            // Google calendar folders are named by address; only show real names.
+            // Some calendar folders are named by address; only show real names.
             if (ev.calendar && ev.calendar.indexOf("@") === -1) parts.push(ev.calendar)
             return parts.join(" · ")
           }
@@ -1218,7 +1222,7 @@ Panel {
           width: parent.width
           elide: Text.ElideRight
           textFormat: Text.PlainText
-          text: eventItem.info && eventItem.info.organizer ? "Organized by " + Model.personLabel(eventItem.info.organizer) : ""
+          text: eventItem.info && eventItem.info.organizer ? "Organized by " + Details.personLabel(eventItem.info.organizer) : ""
           color: root.dim
           font.family: root.contentFontFamily
           font.pixelSize: Style.font.caption
@@ -1232,7 +1236,7 @@ Panel {
 
           Text {
             textFormat: Text.PlainText
-            text: eventItem.info ? Model.attendeeSummary(eventItem.info.attendees) : ""
+            text: eventItem.info ? Details.attendeeSummary(eventItem.info.attendees) : ""
             color: root.dim
             font.family: root.contentFontFamily
             font.pixelSize: Style.font.caption
@@ -1246,7 +1250,7 @@ Panel {
               width: parent.width
               elide: Text.ElideRight
               textFormat: Text.PlainText
-              text: Model.attendeeStatus(modelData.status).glyph + "  " + Model.personLabel(modelData)
+              text: Details.attendeeStatus(modelData.status).glyph + "  " + Details.personLabel(modelData)
                 + (modelData.organizer ? " · organizer" : "")
               color: modelData.status === "DECLINED" ? root.dim : root.contentForeground
               font.family: root.contentFontFamily
@@ -1269,9 +1273,9 @@ Panel {
           width: parent.width
           wrapMode: Text.Wrap
           textFormat: Text.StyledText
-          text: eventItem.info ? Model.linkifiedHtml(eventItem.info.description) : ""
+          text: eventItem.info ? Markup.linkifiedHtml(eventItem.info.description) : ""
           color: root.contentForeground
-          linkColor: Color.accent
+          linkColor: Commons.Color.accent
           font.family: root.contentFontFamily
           font.pixelSize: Style.font.bodySmall
           onLinkActivated: function(link) { root.openLink(link) }
@@ -1295,10 +1299,11 @@ Panel {
             Text {
               required property var modelData
               width: parent.width
-              elide: Text.ElideRight
+              // The end of a host says whose it is.
+              elide: Text.ElideMiddle
               textFormat: Text.PlainText
               text: "󰌹  " + modelData.label
-              color: linkMouse.containsMouse ? Color.accent : root.dim
+              color: linkMouse.containsMouse ? Commons.Color.accent : root.dim
               font.family: root.contentFontFamily
               font.pixelSize: Style.font.bodySmall
 
