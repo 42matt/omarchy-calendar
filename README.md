@@ -1,6 +1,35 @@
 # Omarchy Calendar Clock
 
+> A fork of [derekross/omarchy-calendar](https://github.com/derekross/omarchy-calendar) 0.2.1 without the Google integration, with sync off by default and stricter handling of calendar invites.
+
 ![The calendar popup with demo events](preview.png)
+
+## What's different in this fork
+
+| | Original (0.2.1) | This fork |
+| --- | --- | --- |
+| Plugin id | `derekross.calendar` | `42matt.calendar` |
+| Sync | Runs `vdirsyncer sync` every 15 minutes | Off until you set a command |
+| Sync setup guide | Google and CalDAV | Fossify Calendar on Android, optional |
+| Google Meet | Join button | None; Meet links in an event's text show as ordinary links |
+| Directions | Google Maps by default, OpenStreetMap or Apple Maps | OpenStreetMap by default, or Apple Maps |
+| Omarchy | 4 | 4, and updated for 4.6 (Qt 6.12) |
+| Code | One `Model.js` | Split into smaller files in `src/` |
+
+**Removed:** the Google Calendar setup guide, reading Meet links from Google's own event field, hiding Google's placeholder organizers, the Google Meet Join button, and Google Maps.
+
+**Security changes:**
+
+- Event text is limited in length and cleaned in one pass, so a crafted invite can't freeze the shell.
+- Guest lists and meeting links from an `.ics` file must match the event's title and start time, not just its UID.
+- Zoom and Teams app links open only for Zoom's and Teams' own hosts.
+- Links are labelled with the host they really go to, and malformed ones are dropped.
+- A sync that hangs is stopped along with everything it started.
+- The plugin's state folder is readable only by you.
+
+Updates come only from this fork. Both versions replace Omarchy's clock, so if you have the original installed, remove it first with `omarchy plugin remove derekross.calendar`. Your settings for it don't carry over.
+
+## Features
 
 An [Omarchy](https://omarchy.org) shell plugin that adds your calendar to Omarchy's clock:
 
@@ -72,7 +101,7 @@ This removes the plugin and puts the stock clock back. If you deleted the plugin
 | `Enter` | Expand or collapse the selected event |
 | `m` | Join the selected event's meeting |
 | `d` | Directions to the selected event's location |
-| `s` / `r` | Sync now / re-read events |
+| `s` / `r` | Sync now, if a sync command is set / re-read events |
 | `Esc` | Collapse the event, or close the calendar |
 
 ## Settings
@@ -101,9 +130,9 @@ It also answers the stock clock's IPC target, so `omarchy-shell omarchy.clock re
 
 ```bash
 omarchy-shell shell toggle omarchy.clock   # open or close the calendar
-omarchy-shell 42matt.calendar sync      # sync now
-omarchy-shell 42matt.calendar refresh   # re-read khal
-omarchy-shell 42matt.calendar status    # JSON: event count, loaded months, last sync, errors
+omarchy-shell 42matt.calendar sync         # sync now, if a sync command is set
+omarchy-shell 42matt.calendar refresh      # re-read khal
+omarchy-shell 42matt.calendar status       # JSON: event count, loaded months, last sync, errors
 ```
 
 ## Setting up a calendar
@@ -219,7 +248,7 @@ ln -s "$PWD/omarchy-calendar" ~/.config/omarchy/plugins/42matt.calendar
 omarchy-shell shell rescanPlugins
 omarchy plugin enable 42matt.calendar
 
-node --test tests/                 # unit tests for src/*.js
+node --test tests/*.test.js        # unit tests for src/*.js
 omarchy plugin validate .          # manifest check
 ```
 
