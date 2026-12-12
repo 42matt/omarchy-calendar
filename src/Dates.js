@@ -25,11 +25,12 @@ function monthRange(year, month) {
   return { start: new Date(year, month, -5).getTime(), days: 48 }
 }
 
-// The timeFormat setting: "12-hour", "24-hour", or anything else to follow khal.
-function resolveUse24h(setting, khalUse24h) {
+// The timeFormat setting: "12-hour", "24-hour", or anything else to follow the
+// clock label ("h:mm AP" is a 12-hour clock). Quoted text in it is not format.
+function resolveUse24h(setting, clockFormat) {
   if (setting === "12-hour") return false
   if (setting === "24-hour") return true
-  return khalUse24h !== false
+  return !/ap/i.test(String(clockFormat || "").replace(/'[^']*'/g, ""))
 }
 
 function formatClock(ms, use24h) {

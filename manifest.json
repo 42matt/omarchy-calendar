@@ -2,10 +2,10 @@
   "schemaVersion": 1,
   "id": "42matt.calendar",
   "name": "Calendar Clock",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "author": "42matt",
   "license": "MIT",
-  "description": "Omarchy's clock and calendar with your events in it: dots on the month grid, an agenda with meeting links and directions, and notifications before each event. Replaces the built-in clock. Reads local .ics calendars through khal, with optional sync to Fossify Calendar.",
+  "description": "Omarchy's clock and calendar with your events in it: dots on the month grid, an agenda with meeting links and directions, and notifications before each event. Replaces the built-in clock. Add, edit and delete events in the popup, import from Fossify Calendar, and show public holidays.",
   "kinds": [
     "service",
     "bar-widget"
@@ -20,7 +20,7 @@
   },
   "barWidget": {
     "displayName": "Calendar Clock",
-    "description": "Clock with a calendar popup that shows your khal events",
+    "description": "Clock with a calendar popup that lets you add and edit events",
     "category": "Time",
     "allowMultiple": false,
     "defaultSection": "centerEnd",
@@ -30,8 +30,9 @@
       "agendaDays": 7,
       "syncIntervalMinutes": 15,
       "syncCommand": "",
-      "timeFormat": "Match khal",
-      "mapsProvider": "OpenStreetMap"
+      "timeFormat": "Match clock",
+      "mapsProvider": "OpenStreetMap",
+      "holidayCountry": ""
     },
     "schema": [
       {
@@ -78,11 +79,11 @@
         "type": "enum",
         "label": "Time format",
         "options": [
-          "Match khal",
+          "Match clock",
           "12-hour",
           "24-hour"
         ],
-        "defaultValue": "Match khal"
+        "defaultValue": "Match clock"
       },
       {
         "key": "mapsProvider",
@@ -94,6 +95,13 @@
           "Apple Maps"
         ],
         "defaultValue": "OpenStreetMap"
+      },
+      {
+        "key": "holidayCountry",
+        "type": "string",
+        "label": "Holidays",
+        "description": "Two-letter country code, e.g. PL. Easier to choose in the calendar's own settings. Empty means no holidays.",
+        "defaultValue": ""
       },
       {
         "key": "syncIntervalMinutes",

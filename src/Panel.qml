@@ -8,17 +8,20 @@ import "Dates.js" as Dates
 import "Details.js" as Details
 import "Markup.js" as Markup
 import "ClockModel.js" as ClockModel
+import "EventForm.js" as Form
 
 // The calendar popup: Omarchy's clock panel (hero date, year and life bars,
-// month grid with ISO weeks) with khal events worked in. Days with events
-// carry a dot per calendar; the agenda underneath follows the chosen day,
-// and with nothing chosen it shows the days ahead.
+// month grid with ISO weeks) with the calendar's events worked in. Days with
+// events carry a dot per calendar; the agenda underneath follows the chosen
+// day, and with nothing chosen it shows the days ahead. Adding or changing an
+// event (EventForm.qml) and the settings (SettingsPage.qml) take the month's
+// place in the same popup.
 //
 // The clock sections are adapted from Omarchy's built-in clock
 // (shell/plugins/panels/clock/Panel.qml, MIT license).
 //
 // BarWidget.qml owns the bar label and hands this panel the button to
-// anchor against, and the service that reads khal.
+// anchor against, and the service that keeps the events.
 Panel {
   id: root
   moduleName: "42matt.calendar"
@@ -104,6 +107,17 @@ Panel {
   // cursor (up/down) is tracked by key too, so it survives refreshes.
   property string expandedKey: ""
   property string cursorKey: ""
+
+  // What the popup shows: "calendar", "event" or "settings".
+  property string page: "calendar"
+  // "edit" or "delete" while a repeating event asks whether it is about one
+  // occurrence or all of them.
+  property string asking: ""
+  property string actionError: ""
+  onExpandedKeyChanged: {
+    asking = ""
+    actionError = ""
+  }
   readonly property var agendaEvents: rows.filter(function(r) { return r.kind === "event" }).map(function(r) { return r.event })
 
   // Guarded so the widget renders before the bar is injected.
@@ -116,10 +130,10 @@ Panel {
   readonly property int cellSpacing: Style.space(2)
   readonly property int weekColumnWidth: Style.space(32)
   readonly property int gutterWidth: Style.space(14)
+  readonly property int gridWidth: weekColumnWidth + gutterWidth + 7 * cellWidth + 8 * cellSpacing
 
   readonly property string statusText: {
     if (!service) return "Calendar service is not running. Enable the plugin with omarchy plugin enable 42matt.calendar."
-    if (!service.khalAvailable) return "khal is not installed or not configured. See the plugin README for setup."
     if (service.lastError) return service.lastError
     return ""
   }
@@ -155,6 +169,7 @@ Panel {
     if (root.editingLife) root.cancelEditingLife()
     expandedKey = ""
     cursorKey = ""
+    page = "calendar"
     root.controller.hide()
   }
 
@@ -336,11 +351,68 @@ Panel {
     return null
   }
 
+  // ---- Adding, changing and deleting.
+
+  function showCalendar() {
+    root.page = "calendar"
+    scroller.contentY = 0
+    Qt.callLater(function() { if (root.opened) keyCatcher.forceActiveFocus() })
+  }
+
+  function showSettings() {
+    if (!service) return
+    root.page = "settings"
+    scroller.contentY = 0
+    Qt.callLater(function() { if (pageLoader.item) pageLoader.item.forceActiveFocus() })
+  }
+
+  // The picker is an ordinary window, which the popup would cover.
+  function pick(action, kind, title) {
+    close()
+    service.pick(kind, title, function(error, path) {
+      if (!root.opened) root.open()
+      root.showSettings()
+      Qt.callLater(function() { if (pageLoader.item && root.page === "settings") pageLoader.item.picked(action, error, path) })
+    })
+  }
+
+  function showForm(form, ref, one) {
+    root.page = "event"
+    scroller.contentY = 0
+    Qt.callLater(function() { if (pageLoader.item && root.page === "event") pageLoader.item.fill(form, ref, one) })
+  }
+
+  // A new event on the chosen day, or on today.
+  function newEvent() {
+    if (service) showForm(Form.defaults(root.selectedMs, Date.now()), null, false)
+  }
+
+  // Asks first when the event repeats. `one` settles it: "one" or "all".
+  function changeEvent(ev, action, which) {
+    if (!ev || !ev.editable || !service) return
+    if (ev.repeating && !which) {
+      if (expandedKey !== ev.key) toggleExpanded(ev)
+      root.asking = action
+      return
+    }
+    root.asking = ""
+    root.actionError = ""
+    var one = which === "one"
+    if (action === "edit") service.readEvent(ev.ref, one, function(error, form) {
+      if (error) root.actionError = error
+      else if (root.opened) root.showForm(form, ev.ref, one)
+    })
+    else service.removeEvent(ev, one, function(error) { root.actionError = error })
+  }
+
+  function undo() {
+    if (service) service.undo(function(error) { root.actionError = error })
+  }
+
   // "m" joins and "d" gets directions for the event under the cursor.
   function actOnFocused(action) {
     var ev = focusedEvent()
     if (!ev || !service) return
-    service.loadDetails(ev.uid)
     var info = service.details(ev)
     if (action === "join" && info.meeting) openLink(info.meeting.url)
     else if (action === "directions" && info.directions) openLink(info.directions)
@@ -354,7 +426,6 @@ Panel {
       return
     }
     expandedKey = ev.key
-    if (service) service.loadDetails(ev.uid)
   }
 
   // Opening a link hands focus to the browser or meeting app, so the
@@ -386,12 +457,12 @@ Panel {
     centerOnBar: true
     focusTarget: keyCatcher
     contentWidth: panel.fittedContentWidth(Style.space(560))
-    contentHeight: panel.fittedContentHeight(calendarColumn.implicitHeight, Style.space(900))
+    contentHeight: panel.fittedContentHeight(scroller.contentHeight, Style.space(900))
 
     PanelKeyCatcher {
       id: keyCatcher
       anchors.fill: parent
-      blocked: root.editingLife
+      blocked: root.editingLife || root.page !== "calendar"
       // Left/right (and h/l) walk the days; up/down (and j/k) walk the
       // events of the agenda underneath.
       onMoveRequested: function(dx, dy) {
@@ -400,9 +471,11 @@ Panel {
       }
       onActivateRequested: { var ev = root.focusedEvent(); if (ev) root.toggleExpanded(ev) }
       onCloseRequested: {
-        if (root.expandedKey !== "") root.expandedKey = ""
+        if (root.asking !== "") root.asking = ""
+        else if (root.expandedKey !== "") root.expandedKey = ""
         else root.close()
       }
+      onDeleteRequested: root.changeEvent(root.focusedEvent(), "delete")
       onTabRequested: function(direction) { root.switchPanel(direction) }
       onTextKey: function(t) {
         if (t === "[") root.moveMonth(-1)
@@ -413,6 +486,11 @@ Panel {
         else if (t === "w" || t === "W") root.toggleWeekStart()
         else if (t === "s" || t === "S") { if (root.service) root.service.sync() }
         else if (t === "r" || t === "R") { if (root.service) root.service.reload() }
+        else if (root.asking !== "" && (t === "1" || t === "2")) root.changeEvent(root.focusedEvent(), root.asking, t === "1" ? "one" : "all")
+        else if (t === "n" || t === "N") root.newEvent()
+        else if (t === "e" || t === "E") root.changeEvent(root.focusedEvent(), "edit")
+        else if (t === "u" || t === "U") root.undo()
+        else if (t === ",") root.showSettings()
         else if (t === "m" || t === "M") root.actOnFocused("join")
         else if (t === "d" || t === "D") root.actOnFocused("directions")
       }
@@ -421,16 +499,25 @@ Panel {
         id: scroller
         anchors.fill: parent
         contentWidth: calendarColumn.width
-        contentHeight: calendarColumn.implicitHeight
+        contentHeight: root.page === "calendar" || !pageLoader.item ? calendarColumn.implicitHeight : pageLoader.item.implicitHeight
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         interactive: contentHeight > height || contentWidth > width
 
+        Loader {
+          id: pageLoader
+          x: Math.round((calendarColumn.width - width) / 2)
+          width: root.gridWidth
+          active: root.page !== "calendar"
+          sourceComponent: root.page === "settings" ? settingsPage : eventPage
+        }
+
         Column {
           id: calendarColumn
+          visible: root.page === "calendar"
           // Never narrower than the grid: the popup width is capped to what
           // the screen allows, and the grid should scroll rather than clip.
-          width: Math.max(scroller.width, gridColumn.width)
+          width: Math.max(scroller.width, root.gridWidth)
           spacing: Style.space(8)
 
           // ---- Hero: today, centered. Once the view has stepped back
@@ -491,6 +578,27 @@ Panel {
                 text: "Back to today"
                 fontFamily: root.contentFontFamily
               }
+            }
+
+            // In the popup's corners, clear of the longest date.
+            PanelActionButton {
+              anchors.left: parent.left
+              anchors.top: parent.top
+              iconText: "󰐕"
+              tooltipText: "New event (n)"
+              foreground: root.contentForeground
+              fontFamily: root.contentFontFamily
+              onClicked: root.newEvent()
+            }
+
+            PanelActionButton {
+              anchors.right: parent.right
+              anchors.top: parent.top
+              iconText: "󰒓"
+              tooltipText: "Settings (,)"
+              foreground: root.contentForeground
+              fontFamily: root.contentFontFamily
+              onClicked: root.showSettings()
             }
           }
 
@@ -865,6 +973,10 @@ Panel {
                         hoverEnabled: true
                         cursorShape: Qt.PointingHandCursor
                         onClicked: root.selectDay(dayCell.modelData)
+                        onDoubleClicked: {
+                          root.selectDay(dayCell.modelData)
+                          root.newEvent()
+                        }
                       }
                     }
                   }
@@ -959,6 +1071,46 @@ Panel {
                 foreground: root.contentForeground
               }
 
+              // The last change, while it can be taken back.
+              Row {
+                visible: !!root.service && !!root.service.undoable
+                spacing: Style.space(10)
+
+                Text {
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: Math.min(implicitWidth, agendaColumn.width - undoButton.width - parent.spacing)
+                  elide: Text.ElideRight
+                  textFormat: Text.PlainText
+                  text: root.service && root.service.undoable ? root.service.undoable.label : ""
+                  color: root.dim
+                  font.family: root.contentFontFamily
+                  font.pixelSize: Style.font.bodySmall
+                }
+
+                Button {
+                  id: undoButton
+                  text: "Undo"
+                  iconText: "󰕌"
+                  bordered: true
+                  tooltipText: "u"
+                  foreground: root.contentForeground
+                  fontFamily: root.contentFontFamily
+                  fontSize: Style.font.bodySmall
+                  onClicked: root.undo()
+                }
+              }
+
+              Text {
+                visible: root.actionError !== ""
+                width: parent.width
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: root.actionError
+                color: Commons.Color.urgent
+                font.family: root.contentFontFamily
+                font.pixelSize: Style.font.bodySmall
+              }
+
               Text {
                 visible: root.statusText !== "" || root.agendaEvents.length === 0
                 width: parent.width
@@ -1024,6 +1176,35 @@ Panel {
   }
 
   Component {
+    id: eventPage
+
+    EventForm {
+      service: root.service
+      foreground: root.contentForeground
+      fontFamily: root.contentFontFamily
+      onCanceled: root.showCalendar()
+      onDone: function(day) {
+        root.showCalendar()
+        var d = new Date(day)
+        root.selectDay({ key: ClockModel.keyForDate(d), year: d.getFullYear(), month: d.getMonth() })
+      }
+    }
+  }
+
+  Component {
+    id: settingsPage
+
+    SettingsPage {
+      service: root.service
+      foreground: root.contentForeground
+      fontFamily: root.contentFontFamily
+      onClosed: root.showCalendar()
+      onChanged: function(values) { root.persistSettings(values) }
+      onPickRequested: function(action, kind, title) { root.pick(action, kind, title) }
+    }
+  }
+
+  Component {
     id: dayHeading
 
     Item {
@@ -1050,14 +1231,12 @@ Panel {
       readonly property bool happening: !!ev && ev.start <= root.now && ev.end > root.now
       readonly property bool expanded: !!ev && root.expandedKey === ev.key
       readonly property bool hasCursor: !!ev && root.cursorKey === ev.key
-      // Re-evaluated when the service caches this event's .ics details.
       readonly property var info: expanded && root.service
-        ? (root.service.icsDetails, root.service.mapsProvider, root.service.details(ev)) : null
-      readonly property bool loadingDetails: expanded && !!root.service && !root.service.hasDetails(ev.uid)
+        ? (root.service.mapsProvider, root.service.details(ev)) : null
       readonly property color stripe: ev && ev.color ? ev.color : Commons.Color.accent
       onHasCursorChanged: if (hasCursor) Qt.callLater(root.ensureVisible, eventItem)
       onExpandedChanged: if (expanded) Qt.callLater(root.ensureVisible, eventItem)
-      // Details arrive after the click; keep the grown row in view.
+      // Keep the grown row in view.
       onHeightChanged: if (expanded) Qt.callLater(root.ensureVisible, eventItem)
       spacing: Style.space(6)
 
@@ -1158,8 +1337,7 @@ Panel {
             var parts = [Dates.dayHeading(Math.max(ev.start, shownDay), root.now).replace(/^(Today|Tomorrow) · /, "")]
             if (ev.repeating) parts.push("Repeats")
             if (ev.status === "TENTATIVE") parts.push("Tentative")
-            // Some calendar folders are named by address; only show real names.
-            if (ev.calendar && ev.calendar.indexOf("@") === -1) parts.push(ev.calendar)
+            if (ev.calendar) parts.push(ev.calendar)
             return parts.join(" · ")
           }
           color: root.dim
@@ -1203,6 +1381,75 @@ Panel {
             fontFamily: root.contentFontFamily
             tooltipText: "d"
             onClicked: root.openLink(eventItem.info.directions)
+          }
+        }
+
+        // Changing it, and for a repeat the question of how much of it.
+        Flow {
+          visible: !!eventItem.ev && eventItem.ev.editable
+          width: parent.width
+          spacing: Style.space(6)
+
+          Button {
+            visible: root.asking === ""
+            text: "Edit"
+            iconText: "󰏫"
+            bordered: true
+            foreground: root.contentForeground
+            fontFamily: root.contentFontFamily
+            tooltipText: "e"
+            onClicked: root.changeEvent(eventItem.ev, "edit")
+          }
+
+          Button {
+            visible: root.asking === ""
+            text: "Delete"
+            iconText: "󰆴"
+            bordered: true
+            foreground: root.contentForeground
+            fontFamily: root.contentFontFamily
+            tooltipText: "Del"
+            onClicked: root.changeEvent(eventItem.ev, "delete")
+          }
+
+          Text {
+            visible: root.asking !== ""
+            height: allButton.height
+            verticalAlignment: Text.AlignVCenter
+            text: root.asking === "delete" ? "Delete" : "Edit"
+            color: root.dim
+            font.family: root.contentFontFamily
+            font.pixelSize: Style.font.body
+          }
+
+          Button {
+            visible: root.asking !== ""
+            text: "Only this one"
+            bordered: true
+            foreground: root.contentForeground
+            fontFamily: root.contentFontFamily
+            tooltipText: "1"
+            onClicked: root.changeEvent(eventItem.ev, root.asking, "one")
+          }
+
+          Button {
+            id: allButton
+            visible: root.asking !== ""
+            text: "All"
+            bordered: true
+            foreground: root.contentForeground
+            fontFamily: root.contentFontFamily
+            tooltipText: "2"
+            onClicked: root.changeEvent(eventItem.ev, root.asking, "all")
+          }
+
+          Button {
+            visible: root.asking !== ""
+            text: "Cancel"
+            foreground: root.contentForeground
+            fontFamily: root.contentFontFamily
+            tooltipText: "Esc"
+            onClicked: root.asking = ""
           }
         }
 
@@ -1322,26 +1569,6 @@ Panel {
               }
             }
           }
-        }
-
-        Text {
-          visible: eventItem.loadingDetails
-          textFormat: Text.PlainText
-          text: "Loading details…"
-          color: root.dim
-          font.family: root.contentFontFamily
-          font.pixelSize: Style.font.caption
-        }
-
-        Text {
-          visible: !!eventItem.info && !eventItem.loadingDetails && !eventItem.info.meeting
-            && eventItem.info.location === "" && eventItem.info.description === ""
-            && eventItem.info.attendees.length === 0 && eventItem.info.links.length === 0
-          textFormat: Text.PlainText
-          text: "No other details."
-          color: root.dim
-          font.family: root.contentFontFamily
-          font.pixelSize: Style.font.caption
         }
       }
     }

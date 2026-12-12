@@ -8,7 +8,7 @@ import "ClockModel.js" as ClockModel
 // Date/time label for the bar, standing in for Omarchy's clock (the manifest
 // declares clonedFrom: omarchy.clock). It behaves like the stock clock: left
 // click opens the calendar, right click walks the label formats, middle click
-// opens the timezone picker. The calendar popup adds khal events to the
+// opens the timezone picker. The calendar popup adds events to the
 // clock's month grid.
 BarWidget {
   id: root

@@ -62,10 +62,9 @@ function directionsUrl(location, provider) {
   return (MAP_PROVIDERS[provider] || MAP_PROVIDERS["OpenStreetMap"]) + encodeURIComponent(Markup.bounded(text, 300))
 }
 
-// Everything the expanded view shows, from the khal event plus (optionally)
-// the parsed .ics details.
-function eventDetails(ev, ics, mapsProvider) {
-  ics = ics || null
+// Everything the expanded view shows for an event from the store.
+function eventDetails(ev, mapsProvider) {
+  var ics = ev.ics || null
   var description = Markup.cleanDescription(ev.description) || (ics ? ics.description : "")
   var candidates = []
   function add(url) {

@@ -1,6 +1,6 @@
 # Omarchy Calendar Clock
 
-> A fork of [derekross/omarchy-calendar](https://github.com/derekross/omarchy-calendar) 0.2.1 without the Google integration, with sync off by default and stricter handling of calendar invites.
+> A fork of [derekross/omarchy-calendar](https://github.com/derekross/omarchy-calendar) 0.2.1 that needs no setup: add and edit events right in the popup, import from Fossify Calendar, and see public holidays. No Google integration, no khal.
 
 ![The calendar popup with demo events](preview.png)
 
@@ -10,7 +10,9 @@
 | --- | --- | --- |
 | Plugin id | `derekross.calendar` | `42matt.calendar` |
 | Sync | Runs `vdirsyncer sync` every 15 minutes | Off until you set a command |
-| Sync setup guide | Google and CalDAV | Fossify Calendar on Android, optional |
+| Events | Read through khal, which you set up yourself | Added and edited in the popup, stored as `.ics` files |
+| Phone | Google and CalDAV sync | Import and export with Fossify Calendar on Android |
+| Holidays | None | Public holidays of 204 countries, optional |
 | Google Meet | Join button | None; Meet links in an event's text show as ordinary links |
 | Directions | Google Maps by default, OpenStreetMap or Apple Maps | OpenStreetMap by default, or Apple Maps |
 | Omarchy | 4 | 4, and updated for 4.6 (Qt 6.12) |
@@ -21,7 +23,8 @@
 **Security changes:**
 
 - Event text is limited in length and cleaned in one pass, so a crafted invite can't freeze the shell.
-- Guest lists and meeting links from an `.ics` file must match the event's title and start time, not just its UID.
+- Guest lists and meeting links come only from the event they belong to.
+- Calendar files are parsed in a separate thread with bounded repeats, so a broken one can't freeze the shell.
 - Zoom and Teams app links open only for Zoom's and Teams' own hosts.
 - Links are labelled with the host they really go to, and malformed ones are dropped.
 - A sync that hangs is stopped along with everything it started.
@@ -35,25 +38,19 @@ An [Omarchy](https://omarchy.org) shell plugin that adds your calendar to Omarch
 
 - **Clock.** Takes the place of Omarchy's built-in clock in the bar. The label, its formats and the right-click format cycle work the same.
 - **Month grid with events.** The clock's popup keeps its date, year bar and month grid, and each day with events gets a dot in each calendar's color. Click a day to see its events, and page through months to see what's coming up or what happened.
+- **Add, edit, delete.** Press `+`, double-click a day or hit `n`. Events can last all day or repeat daily, weekly, monthly or yearly. Change or delete one occurrence or all of them, and undo.
+- **Holidays.** Pick a country in the settings, such as Poland, and its public holidays show up under their local names.
+- **Import, link, export.** Bring in a Fossify Calendar export, link an `.ics` file or folder you already have, or save your calendar to a file, all with a file picker.
 - **Agenda.** Under the grid is the next week of events, grouped by day, with each calendar's color and the event location.
 - **Event details.** Click an event to expand it. It shows a **Join** button for Zoom, Microsoft Teams, Jitsi, Webex, Whereby, Signal and Discord links, plus **Directions** to the location, the description with clickable links, the organizer, and each guest's RSVP.
 - **Notifications.** A desktop notification a few minutes before each timed event (10 by default). All-day events are skipped.
-- **Optional sync.** Off by default. Set a sync command to share events with [Fossify Calendar](https://github.com/FossifyOrg/Calendar) on your phone.
 
-It reads events with [khal](https://khal.readthedocs.io), which keeps calendars as plain `.ics` files on your computer. No account is needed.
+Events are plain `.ics` files on your computer. No account is needed.
 
 ## Requirements
 
 - Omarchy 4 or newer (the Quickshell-based `omarchy-shell`)
-- `khal` configured with at least one calendar. `khal list` should print your events.
-- Optional: `vdirsyncer`, only for two-way sync with Fossify Calendar
-- Already on Omarchy: `bash`, `grep`, `xdg-utils` and `wl-clipboard`
-
-```bash
-sudo pacman -S khal
-```
-
-If you've never set up khal, see [Setting up a calendar](#setting-up-a-calendar) below.
+- Already on Omarchy: `python3` with `python-gobject`, `xdg-utils` and `wl-clipboard`
 
 ## Install
 
@@ -89,6 +86,8 @@ This removes the plugin and puts the stock clock back. If you deleted the plugin
 | Right click the clock | Next label format |
 | Middle click the clock | Pick a timezone |
 | Click a day | Show that day's events |
+| Double-click a day, or `+` | New event on that day |
+| The gear | Calendars, import and export, holidays, notifications |
 | Click the date at the top | Back to today |
 | Click an event | Expand or collapse its details |
 | Double-click the year bar | Set a birth year for the life bar, as in Omarchy's clock |
@@ -99,14 +98,21 @@ This removes the plugin and puts the stock clock back. If you deleted the plugin
 | `w` | Start weeks on Sunday or Monday |
 | `↑` / `↓` (or `k` / `j`) | Move between events |
 | `Enter` | Expand or collapse the selected event |
+| `n` | New event on the chosen day |
+| `e` / `Delete` | Edit / delete the selected event; for a repeating one, `1` is only this one and `2` is all |
+| `u` | Undo the last change |
+| `,` | Settings |
 | `m` | Join the selected event's meeting |
 | `d` | Directions to the selected event's location |
-| `s` / `r` | Sync now, if a sync command is set / re-read events |
-| `Esc` | Collapse the event, or close the calendar |
+| `r` | Re-read the calendar files |
+| `s` | Run the sync command, if one is set |
+| `Esc` | Go back, or close the calendar |
+
+In the event form, `Enter` saves and `Esc` cancels. Dates can be typed as `2026-12-24`, `24.12.2026` or `24.12`, and times as `9`, `930`, `9:30` or `9:30 pm`. `↑` and `↓` change a date by a day and a time by 15 minutes.
 
 ## Settings
 
-Change these in the Omarchy bar settings, or from a terminal with `omarchy bar set 42matt.calendar <key> <value>`:
+The gear in the popup covers the everyday ones. All of them are in the Omarchy bar settings, or can be set from a terminal with `omarchy bar set 42matt.calendar <key> <value>`:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -115,7 +121,8 @@ Change these in the Omarchy bar settings, or from a terminal with `omarchy bar s
 | `notifications` | `true` | Notify before timed events |
 | `leadMinutes` | `10` | How many minutes before an event to notify |
 | `agendaDays` | `7` | How many days the agenda shows |
-| `timeFormat` | `Match khal` | Event times: `Match khal`, `12-hour` or `24-hour` |
+| `timeFormat` | `Match clock` | Event times: `Match clock` (like the clock label), `12-hour` or `24-hour` |
+| `holidayCountry` | empty | Two-letter code of the country whose holidays to show, such as `PL` |
 | `mapsProvider` | `OpenStreetMap` | Map site for directions: `OpenStreetMap` or `Apple Maps` |
 | `syncIntervalMinutes` | `15` | How often to run the sync command, if one is set; `0` turns automatic syncing off |
 | `syncCommand` | empty | The sync command, run with `sh -c`. Empty means never sync |
@@ -131,90 +138,49 @@ It also answers the stock clock's IPC target, so `omarchy-shell omarchy.clock re
 ```bash
 omarchy-shell shell toggle omarchy.clock   # open or close the calendar
 omarchy-shell 42matt.calendar sync         # sync now, if a sync command is set
-omarchy-shell 42matt.calendar refresh      # re-read khal
+omarchy-shell 42matt.calendar refresh      # re-read the calendar files
 omarchy-shell 42matt.calendar status       # JSON: event count, loaded months, last sync, errors
 ```
 
-## Setting up a calendar
+## Your calendars
 
-### Local calendar
+There is nothing to set up: new events go into **Personal**, in `~/.local/share/omarchy-calendar/events/`. Everything else is behind the gear.
 
-Create a folder for your events:
+| | What it does |
+| --- | --- |
+| **Import** | Copies the events of an `.ics` file into Personal |
+| **Link file** | Shows an `.ics` file where it is, read-only, and follows its changes |
+| **Link folder** | Shows a folder of `.ics` files, such as a khal or vdirsyncer calendar. You can add, edit and delete events in it |
+| **Export** | Saves Personal to one `.ics` file |
 
-```bash
-mkdir -p ~/.local/share/calendars/personal
-```
+Changes made by other programs show up within a minute, or when you open the calendar.
 
-Point khal at it in `~/.config/khal/config`:
+### Fossify Calendar
 
-```ini
-[calendars]
-[[personal]]
-path = ~/.local/share/calendars/personal
-type = calendar
+Fossify Calendar is an Android app with no sync of its own, so events travel as files:
 
-[default]
-default_calendar = personal
-```
+- **From the phone:** export your events to an `.ics` file in Fossify Calendar, move it to your computer, and choose **Import**. Importing a newer export updates the events that are already there. Events you have edited on the computer since are kept, and events deleted on the phone are not removed.
+- **To the phone:** choose **Export**, move the file to the phone, and import it in Fossify Calendar.
 
-Add events with `khal new` or `ikhal`. That's all the plugin needs.
+### Sync command
 
-### Fossify Calendar (optional)
-
-Fossify Calendar is an Android app with no sync server of its own, so there are two ways to share events with it.
-
-**Copy a file, one way.** Export your events from Fossify Calendar to an `.ics` file, move it to your computer, and import it:
+If you already sync a folder of `.ics` files, link the folder and the plugin can run your sync command:
 
 ```bash
-khal import --batch -a personal ~/Downloads/events.ics
+omarchy bar set 42matt.calendar syncCommand "vdirsyncer sync"
 ```
-
-Importing again updates events that are already there, but doesn't remove ones you deleted on the phone.
-
-**Two-way sync.** This needs a CalDAV server that both devices can reach, such as a self-hosted [Radicale](https://radicale.org).
-
-1. On the phone, add the server to [DAVx⁵](https://www.davx5.com), then turn on CalDAV sync in Fossify Calendar's settings and pick the calendar.
-2. On the computer, install `vdirsyncer` and write `~/.config/vdirsyncer/config`:
-
-   ```ini
-   [general]
-   status_path = "~/.local/share/vdirsyncer/status/"
-
-   [pair fossify]
-   a = "server"
-   b = "local"
-   collections = [["personal", "SERVER_CALENDAR_ID", "personal"]]
-
-   [storage server]
-   type = "caldav"
-   url = "https://calendar.example.com/"
-   username = "…"
-   password.fetch = ["prompt", "CalDAV password"]
-
-   [storage local]
-   type = "filesystem"
-   path = "~/.local/share/calendars/"
-   fileext = ".ics"
-   ```
-
-   Replace `SERVER_CALENDAR_ID` with the last part of the calendar's address on the server. `prompt` only works in a terminal. For automatic syncing, have vdirsyncer [read the password from a command](https://vdirsyncer.pimutils.org/en/stable/keyring.html), such as your password manager.
-3. Run `vdirsyncer discover`, then `vdirsyncer sync`.
-4. Once that works without asking for anything, turn on syncing in the plugin:
-
-   ```bash
-   omarchy bar set 42matt.calendar syncCommand "vdirsyncer sync"
-   ```
 
 ## How it works
 
 The code is in `src/`.
 
-- `Service.qml` is a headless Omarchy `service` plugin. Once a minute it runs `khal list --json …`, and it sends notifications through `omarchy-notification-send`. Events it has already notified about are recorded in `~/.local/state/omarchy-calendar/notified.json`, so restarting the shell doesn't repeat a notification.
-- khal prints dates in each user's own locale format. At startup the service runs `khal printformats` and builds a matching parser, so `2026-09-24`, `24.09.2026`, `09/24/26` and `Thursday, September 24, 2026` all parse.
-- Guest lists, and some Teams meeting links, aren't in khal's output. When you expand an event, the service finds its `.ics` file in the folders named by the `path =` lines of your khal config, and reads those details from it.
-- If khal's date or time format is one the plugin can't read back (for example non-English month names), the agenda shows an error saying which setting to change. It doesn't guess, so it never shows wrong times.
-- To browse another month, the panel asks the service for that month, and the service runs `khal list <start> 48d` for it. That covers any six-week grid. khal only accepts dates written in your own `longdateformat`, so the start date is written using the same `printformats` sample. Months are cached until the next sync or refresh, or until you next open the calendar if no sync command is set.
-- `BarWidget.qml` and `Panel.qml` read events from the service. The logic lives in plain JavaScript files with no QML, so it can be tested with node: `Khal.js` (running khal and parsing its output), `Ics.js` (reading `.ics` files), `Agenda.js` (agenda rows and notifications), `Details.js` (the expanded event), `Markup.js` (cleaning and escaping text) and `Dates.js` (date labels).
+- `Service.qml` is a headless Omarchy `service` plugin. It keeps the events, saves changes, and sends notifications through `omarchy-notification-send`. Once a minute it checks whether a calendar file changed. Events it has already notified about are recorded in `~/.local/state/omarchy-calendar/notified.json`, so restarting the shell doesn't repeat a notification.
+- `calendar-io.py` does all file access: reading calendars, writing changes, opening the desktop's file picker and loading holidays. A write names the text it replaces, so a file that something else changed in the meantime is left alone.
+- `worker.mjs` runs `Store.mjs` in its own thread. The store turns `.ics` files into events and works out what to write for each change. `Recur.mjs` does repeats and time zones; [ical.js](https://github.com/kewisch/ical.js) reads and writes the files.
+- Events added here have no time zone, so 09:00 stays 09:00 when the clocks change. Events from elsewhere keep the zone they came with. Fossify Calendar exports repeating events in UTC; those are turned back into local time.
+- Each event is one file. Changing one occurrence of a repeat is stored the standard way (`RECURRENCE-ID` and `EXDATE`), so other calendar programs understand it.
+- Repeats the form can't show, such as "second Monday of the month", are displayed and kept as they are. Events that repeat within a day or by week number are shown once.
+- `BarWidget.qml` and `Panel.qml` show the events, `EventForm.qml` the form and `SettingsPage.qml` the settings. The rest of the logic is in plain JavaScript files that run under node: `Agenda.js`, `Details.js`, `EventForm.js`, `Holidays.js`, `Markup.js` and `Dates.js`.
 - The clock label, month grid, year and life bars, and `ClockModel.js` are adapted from Omarchy's built-in clock (`shell/plugins/panels/clock`, MIT). They are kept close to upstream so upstream changes are easy to bring in.
 
 ## Security
@@ -223,22 +189,22 @@ Calendar invites come from other people, so everything in them is treated as unt
 
 - Titles, locations, descriptions and guest names are shown as plain text. The description's links are rebuilt from escaped text, and notification text is escaped too.
 - Only `https://` and `http://` links, and app links to Zoom's and Teams' own hosts (`zoommtg://`, `zoomus://`, `msteams://`), are offered and opened. Anything else (`file://`, `smb://`, other app handlers) is dropped, and so are links containing spaces, control characters or backslashes. Links are labelled with the host they really go to.
-- Guest lists and meeting links read from an `.ics` file are used only if its title and start time match the event, not just its UID. If two files disagree, neither is used.
+- Calendar files are parsed outside the shell's own thread, with limits on size and on how far a repeat is followed.
+- Changes are written only inside your own calendar folders, never through a link to somewhere else.
 - Long titles, locations and descriptions are cut, and descriptions are cleaned in a single pass, so a crafted event can't freeze the shell.
-- Nothing from an invite ever reaches a shell. Every command runs with a fixed argument list. The event UID is passed to the `.ics` lookup as an argument and matched as escaped text.
+- Nothing from an invite ever reaches a shell. Every command runs with a fixed argument list. Calendar data reaches `calendar-io.py` as JSON on its standard input.
 
 What the plugin runs:
 
-- `khal`
+- `python3` for `calendar-io.py`
 - your sync command, if you set one, through `timeout` and `sh -c`, stopped after five minutes (it's your own setting in `shell.json`, empty by default)
-- `bash` with `grep`/`head` to read your own calendar files
-- `mkdir` and `chmod` for its state folder, which only you can read
+- `mkdir` and `chmod` for its state and data folders, which only you can read
 - `omarchy-notification-send`
 - `xdg-open` for links you click
 - `wl-copy` when you copy a meeting link
 - `omarchy-menu-timezone` on middle click, like the stock clock
 
-It makes no network requests of its own and needs no `sudo`.
+Its only network request is for holidays, and only once you choose a country: it asks `date.nager.at` for that country and year, and keeps the answer for 60 days. It needs no `sudo`.
 
 ## Development
 
@@ -248,7 +214,7 @@ ln -s "$PWD/omarchy-calendar" ~/.config/omarchy/plugins/42matt.calendar
 omarchy-shell shell rescanPlugins
 omarchy plugin enable 42matt.calendar
 
-node --test tests/*.test.js        # unit tests for src/*.js
+node --test tests/                 # unit tests
 omarchy plugin validate .          # manifest check
 ```
 
@@ -256,4 +222,4 @@ Changes to the bar widget and panel reload when you save. Omarchy keeps the serv
 
 ## License
 
-MIT. Based on [omarchy-calendar](https://github.com/derekross/omarchy-calendar) by Derek Ross.
+MIT, except `src/vendor/ical.mjs`, which is ical.js under [MPL-2.0](src/vendor/ical.LICENSE). Based on [omarchy-calendar](https://github.com/derekross/omarchy-calendar) by Derek Ross.
